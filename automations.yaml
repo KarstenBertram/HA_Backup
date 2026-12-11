@@ -490,7 +490,10 @@
     (nicht Karten/Themes) Neustart von HA zur Aktivierung. Marketplace-Integrationen
     werden zurückgestellt, solange ein HA-Core-Update ansteht (Schutz vor Integrationen,
     die eine neuere HA-Version voraussetzen); der Lauf um 22:10 meldet sie einmal.
-    Meldungen über script.update_meldung (Markus + Nadine).'
+    Meldungen über script.update_meldung (Markus + Nadine). Seit 11.12.2026: Installiert
+    werden nur Versionen, die der Release-Notes-Prüfer (OpenClaw, betreut von Markus)
+    bewertet und freigegeben hat (sensor.rn_pruefer, Attribut frei, Einträge entity_id@Version);
+    ohne Sensor wird nichts installiert.'
   triggers:
   - minutes: '10'
     trigger: time_pattern
@@ -524,6 +527,9 @@
         if ''='' in t and ''@'' in t -%}{%- set r = t.split(''='',1)[1] -%}{%- set
         ns.d = dict(ns.d, **{t.split(''='',1)[0]: [r.rsplit(''@'',1)[0], r.rsplit(''@'',1)[1]
         | int(0)]}) -%}{%- endfor -%}{{ ns.d }}'
+  - alias: 'Release-Notes-Prüfer: geprüfte und freigegebene Versionen (sensor.rn_pruefer)'
+    variables:
+      rn_frei: '{{ state_attr(''sensor.rn_pruefer'', ''frei'') or [] }}'
   - alias: Freigegebene Updates ermitteln
     variables:
       kandidaten: '{%- set excl = integration_entities(''esphome'') + integration_entities(''fritz'')
@@ -553,6 +559,9 @@
 
         {%- if ok and e in verz -%}{%- set t = erst.get(verz[e]) -%}{%- set ok = t
         is not none and t[0] == lv and (now().timestamp() - t[1]) >= 172800 -%}{%-
+        endif -%}
+
+        {%- if ok and (e ~ ''@'' ~ lv) not in rn_frei -%}{%- set ok = false -%}{%-
         endif -%}
 
         {%- if ok -%}{%- set ns.l = ns.l + [e] -%}{%- endif -%}
