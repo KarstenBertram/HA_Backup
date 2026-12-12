@@ -441,3 +441,74 @@ lueftung_filter_gewechselt:
       date: '{{ now().date() }}'
     target:
       entity_id: input_datetime.luftung_filter_gewechselt_am
+funk_meldung_senden:
+  alias: Funk-Sticks – Meldung senden
+  description: Sendet eine Companion-App-Meldung an Markus (Pixel), Karsten (iPhone)
+    und Nadine (iPhone). Optional mit Knöpfen (aktionen = Liste von {action, title}).
+    Mit nur_tag_loeschen = true wird stattdessen die Meldung mit diesem Tag auf allen
+    Geräten entfernt. Teil der Überwachung Zigbee-/Thread-Stick (12.12.2026).
+  fields:
+    aktionen:
+      name: Knöpfe
+      required: false
+      selector:
+        object: {}
+    dringend:
+      default: false
+      name: Dringend
+      required: false
+      selector:
+        boolean: {}
+    empfaenger:
+      name: Empfänger (notify-Aktionen)
+      required: false
+      selector:
+        object: {}
+    nur_tag_loeschen:
+      default: false
+      name: Nur Meldung entfernen
+      required: false
+      selector:
+        boolean: {}
+    tag:
+      name: Tag
+      required: true
+      selector:
+        text: {}
+    text:
+      name: Text
+      required: false
+      selector:
+        text:
+          multiline: true
+    titel:
+      name: Titel
+      required: false
+      selector:
+        text: {}
+  icon: mdi:message-alert
+  max: 10
+  mode: parallel
+  sequence:
+  - variables:
+      daten: '{% if nur_tag_loeschen | default(false) %}{{ {''tag'': tag} }}{% else
+        %}{% set d = {''tag'': tag, ''ttl'': 0, ''priority'': ''high'', ''channel'':
+        ''Funk-Stoerung''} %}{% if aktionen is defined and aktionen %}{% set d = dict(d,
+        actions=aktionen) %}{% endif %}{% if dringend | default(false) %}{% set d
+        = dict(d, push={''interruption-level'': ''time-sensitive''}) %}{% endif %}{{
+        d }}{% endif %}'
+      nachricht: '{{ ''clear_notification'' if nur_tag_loeschen | default(false) else
+        text }}'
+      ziele: '{{ empfaenger if empfaenger is defined and empfaenger else [''notify.mobile_app_pixel_11_pro_xl'',
+        ''notify.mobile_app_iphone_von_bertram'', ''notify.mobile_app_ip_nadine'']
+        }}'
+  - repeat:
+      for_each: '{{ ziele }}'
+      sequence:
+      - action: '{{ repeat.item }}'
+        continue_on_error: true
+        data:
+          data: '{{ daten }}'
+          message: '{{ nachricht }}'
+          title: '{{ '''' if nur_tag_loeschen | default(false) else titel | default(''Home
+            Assistant Karsten'') }}'

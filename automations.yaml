@@ -1347,3 +1347,314 @@
             entity_id: select.wolf_bm2_0x30_220135_programmwahl_lueftung
   max: 3
   mode: queued
+- id: '1797103882911'
+  alias: 'Funk-Sticks – Ausfall: Selbstheilung und Meldung'
+  description: 'Überwacht den Zigbee-Stick (Zigbee2MQTT, binary_sensor.zigbee2mqtt_bridge_connection_state)
+    und den Thread-Stick (OpenThread Border Router, binary_sensor.funk_thread_verbunden
+    aus sensor.thread_rolle). Nach 5 min ohne Verbindung wird die zugehörige App einmal
+    automatisch neu gestartet. Ist der Stick danach 5 min weiter offline, geht eine
+    Companion-App-Meldung mit Knöpfen (App neu starten / Host neu starten / Ignorieren)
+    an Markus, Karsten und Nadine (script.funk_meldung_senden). Knöpfe: Automation
+    ''Funk-Sticks – Knopf in der App''. Angelegt 12.12.2026.'
+  triggers:
+  - entity_id: binary_sensor.zigbee2mqtt_bridge_connection_state
+    for:
+      minutes: 5
+    id: zigbee
+    to: 'off'
+    trigger: state
+  - entity_id: binary_sensor.funk_thread_verbunden
+    for:
+      minutes: 5
+    id: thread
+    to: 'off'
+    trigger: state
+  conditions: []
+  actions:
+  - variables:
+      app: '{{ ''45df7312_zigbee2mqtt'' if trigger.id == ''zigbee'' else ''core_openthread_border_router''
+        }}'
+      app_name: '{{ ''Zigbee2MQTT'' if trigger.id == ''zigbee'' else ''OpenThread
+        Border Router'' }}'
+      knopf_app: '{{ ''FUNK_APP_ZIGBEE'' if trigger.id == ''zigbee'' else ''FUNK_APP_THREAD''
+        }}'
+      knopf_ignorieren: '{{ ''FUNK_IGNORIEREN_ZIGBEE'' if trigger.id == ''zigbee''
+        else ''FUNK_IGNORIEREN_THREAD'' }}'
+      merker: '{{ ''input_boolean.funk_zigbee_storung_gemeldet'' if trigger.id ==
+        ''zigbee'' else ''input_boolean.funk_thread_storung_gemeldet'' }}'
+      sensor: '{{ ''binary_sensor.zigbee2mqtt_bridge_connection_state'' if trigger.id
+        == ''zigbee'' else ''binary_sensor.funk_thread_verbunden'' }}'
+      stick: '{{ ''Zigbee'' if trigger.id == ''zigbee'' else ''Thread'' }}'
+      tag: '{{ ''funk_zigbee'' if trigger.id == ''zigbee'' else ''funk_thread'' }}'
+  - action: logbook.log
+    data:
+      message: '{{ stick }}-Stick seit 5 min nicht erreichbar – automatischer Neustart
+        von {{ app_name }}'
+      name: Funk-Überwachung
+  - action: hassio.app_restart
+    continue_on_error: true
+    data:
+      app: '{{ app }}'
+  - continue_on_timeout: true
+    timeout:
+      minutes: 5
+    wait_template: '{{ is_state(sensor, ''on'') }}'
+  - else:
+    - action: input_boolean.turn_on
+      target:
+        entity_id: '{{ merker }}'
+    - action: script.funk_meldung_senden
+      data:
+        aktionen:
+        - action: '{{ knopf_app }}'
+          title: '{{ app_name }} neu starten'
+        - action: FUNK_HOST_FRAGEN
+          title: Host neu starten
+        - action: '{{ knopf_ignorieren }}'
+          title: Ignorieren
+        dringend: true
+        tag: '{{ tag }}'
+        text: Der {{ stick }}-Stick ist seit {{ (trigger.to_state.last_changed | as_local).strftime('%H:%M')
+          }} Uhr nicht erreichbar. Ein automatischer Neustart von {{ app_name }} hat
+          nicht geholfen. Was soll passieren?
+        titel: ⚠️ {{ stick }}-Stick nicht erreichbar
+    if:
+    - condition: template
+      value_template: '{{ wait.completed }}'
+    then:
+    - action: logbook.log
+      data:
+        message: '{{ stick }}-Stick nach automatischem Neustart von {{ app_name }}
+          wieder verbunden'
+        name: Funk-Überwachung
+  max: 4
+  mode: parallel
+- id: '1797103908312'
+  alias: Funk-Sticks – Knopf in der App
+  description: 'Verarbeitet die Knöpfe der Funk-Störungsmeldung (Companion App). Nur
+    Markus, Karsten und Nadine dürfen auslösen. FUNK_APP_ZIGBEE / FUNK_APP_THREAD:
+    App neu starten, 5 min warten, bei Misserfolg Host-Neustart anbieten. FUNK_HOST_FRAGEN:
+    Rückfrage nur an die auslösende Person. FUNK_HOST_JA: Host-Neustart (höchstens
+    alle 10 min, input_datetime.funk_letzter_host_neustart). FUNK_IGNORIEREN_*: Meldung
+    auf allen Geräten entfernen. Angelegt 12.12.2026.'
+  triggers:
+  - event_type: mobile_app_notification_action
+    trigger: event
+  conditions:
+  - condition: template
+    value_template: '{{ trigger.event.data.action is defined and trigger.event.data.action
+      is string and trigger.event.data.action.startswith(''FUNK_'') }}'
+  - condition: template
+    value_template: '{{ trigger.event.context.user_id in [''88435d510af544ed8df7974924822ea2'',
+      ''fbc3e7bde9fd4727bc9b38135a7cc69e'', ''a3d4ea0c53964f9da0666cab22219d58'']
+      }}'
+  actions:
+  - variables:
+      aktion: '{{ trigger.event.data.action }}'
+      wer: '{{ {''88435d510af544ed8df7974924822ea2'': ''Markus'', ''fbc3e7bde9fd4727bc9b38135a7cc69e'':
+        ''Karsten'', ''a3d4ea0c53964f9da0666cab22219d58'': ''Nadine''}[trigger.event.context.user_id]
+        }}'
+      wer_notify: '{{ {''88435d510af544ed8df7974924822ea2'': ''notify.mobile_app_pixel_11_pro_xl'',
+        ''fbc3e7bde9fd4727bc9b38135a7cc69e'': ''notify.mobile_app_iphone_von_bertram'',
+        ''a3d4ea0c53964f9da0666cab22219d58'': ''notify.mobile_app_ip_nadine''}[trigger.event.context.user_id]
+        }}'
+  - choose:
+    - conditions:
+      - condition: template
+        value_template: '{{ aktion in [''FUNK_APP_ZIGBEE'', ''FUNK_APP_THREAD''] }}'
+      sequence:
+      - variables:
+          app: '{{ ''45df7312_zigbee2mqtt'' if aktion == ''FUNK_APP_ZIGBEE'' else
+            ''core_openthread_border_router'' }}'
+          app_name: '{{ ''Zigbee2MQTT'' if aktion == ''FUNK_APP_ZIGBEE'' else ''OpenThread
+            Border Router'' }}'
+          knopf_ignorieren: '{{ ''FUNK_IGNORIEREN_ZIGBEE'' if aktion == ''FUNK_APP_ZIGBEE''
+            else ''FUNK_IGNORIEREN_THREAD'' }}'
+          sensor: '{{ ''binary_sensor.zigbee2mqtt_bridge_connection_state'' if aktion
+            == ''FUNK_APP_ZIGBEE'' else ''binary_sensor.funk_thread_verbunden'' }}'
+          stick: '{{ ''Zigbee'' if aktion == ''FUNK_APP_ZIGBEE'' else ''Thread'' }}'
+          tag: '{{ ''funk_zigbee'' if aktion == ''FUNK_APP_ZIGBEE'' else ''funk_thread''
+            }}'
+      - action: script.funk_meldung_senden
+        data:
+          tag: '{{ tag }}'
+          text: '{{ wer }} hat den Neustart von {{ app_name }} ausgelöst. Rückmeldung
+            folgt.'
+          titel: "\U0001F504 {{ app_name }} wird neu gestartet"
+      - action: hassio.app_restart
+        continue_on_error: true
+        data:
+          app: '{{ app }}'
+      - continue_on_timeout: true
+        timeout:
+          minutes: 5
+        wait_template: '{{ is_state(sensor, ''on'') }}'
+      - if:
+        - condition: template
+          value_template: '{{ not wait.completed }}'
+        then:
+        - action: script.funk_meldung_senden
+          data:
+            aktionen:
+            - action: FUNK_HOST_FRAGEN
+              title: Host neu starten
+            - action: '{{ knopf_ignorieren }}'
+              title: Ignorieren
+            dringend: true
+            tag: '{{ tag }}'
+            text: Auch nach dem Neustart von {{ app_name }} ist der {{ stick }}-Stick
+              nicht erreichbar. Ein Host-Neustart hat das Problem zuletzt behoben.
+            titel: ⚠️ {{ stick }}-Stick weiterhin offline
+    - conditions:
+      - condition: template
+        value_template: '{{ aktion == ''FUNK_HOST_FRAGEN'' }}'
+      sequence:
+      - action: script.funk_meldung_senden
+        data:
+          aktionen: '{% if wer_notify == ''notify.mobile_app_pixel_11_pro_xl'' %}{{
+            [{''action'': ''FUNK_HOST_JA'', ''title'': ''Ja, neu starten''}, {''action'':
+            ''FUNK_HOST_NEIN'', ''title'': ''Nein''}] }}{% else %}{{ [{''action'':
+            ''FUNK_HOST_JA'', ''title'': ''Ja, neu starten'', ''authenticationRequired'':
+            true, ''destructive'': true}, {''action'': ''FUNK_HOST_NEIN'', ''title'':
+            ''Nein''}] }}{% endif %}'
+          empfaenger:
+          - '{{ wer_notify }}'
+          tag: funk_host_frage
+          text: Home Assistant bei Karsten ist dabei 2–3 Minuten nicht erreichbar.
+          titel: ❓ Host wirklich neu starten?
+    - conditions:
+      - condition: template
+        value_template: '{{ aktion == ''FUNK_HOST_JA'' }}'
+      sequence:
+      - if:
+        - condition: template
+          value_template: '{{ (now().timestamp() - (state_attr(''input_datetime.funk_letzter_host_neustart'',
+            ''timestamp'') | float(0))) < 600 }}'
+        then:
+        - action: script.funk_meldung_senden
+          data:
+            empfaenger:
+            - '{{ wer_notify }}'
+            tag: funk_host_frage
+            text: Der Host wurde vor weniger als 10 Minuten neu gestartet ({{ states('input_datetime.funk_letzter_host_neustart')
+              }}). Bitte etwas warten.
+            titel: ⏳ Host-Neustart gesperrt
+        - stop: Host-Neustart innerhalb von 10 min abgelehnt
+      - action: input_datetime.set_datetime
+        data:
+          timestamp: '{{ now().timestamp() }}'
+        target:
+          entity_id: input_datetime.funk_letzter_host_neustart
+      - action: script.funk_meldung_senden
+        data:
+          empfaenger:
+          - '{{ wer_notify }}'
+          nur_tag_loeschen: true
+          tag: funk_host_frage
+      - action: script.funk_meldung_senden
+        data:
+          tag: funk_host
+          text: '{{ wer }} hat den Neustart des Home-Assistant-Rechners ausgelöst.
+            HA ist 2–3 Minuten nicht erreichbar.'
+          titel: "\U0001F501 Host wird neu gestartet"
+      - delay:
+          seconds: 5
+      - action: hassio.host_reboot
+    - conditions:
+      - condition: template
+        value_template: '{{ aktion == ''FUNK_HOST_NEIN'' }}'
+      sequence:
+      - action: script.funk_meldung_senden
+        data:
+          empfaenger:
+          - '{{ wer_notify }}'
+          nur_tag_loeschen: true
+          tag: funk_host_frage
+    - conditions:
+      - condition: template
+        value_template: '{{ aktion in [''FUNK_IGNORIEREN_ZIGBEE'', ''FUNK_IGNORIEREN_THREAD'']
+          }}'
+      sequence:
+      - action: script.funk_meldung_senden
+        data:
+          nur_tag_loeschen: true
+          tag: '{{ ''funk_zigbee'' if aktion == ''FUNK_IGNORIEREN_ZIGBEE'' else ''funk_thread''
+            }}'
+      - action: logbook.log
+        data:
+          message: '{{ wer }} hat die Meldung ignoriert ({{ aktion }})'
+          name: Funk-Überwachung
+  max: 5
+  mode: parallel
+- id: '1797103926773'
+  alias: Funk-Sticks – Entwarnung
+  description: 'Wenn ein gemeldeter Zigbee- oder Thread-Stick wieder verbunden ist:
+    Merker zurücksetzen, Störungsmeldung auf allen Geräten entfernen und Entwarnung
+    an Markus, Karsten und Nadine senden. Nur wenn vorher eine Meldung mit Knöpfen
+    verschickt wurde (input_boolean.funk_*_storung_gemeldet). Angelegt 12.12.2026.'
+  triggers:
+  - entity_id: binary_sensor.zigbee2mqtt_bridge_connection_state
+    id: zigbee
+    to: 'on'
+    trigger: state
+  - entity_id: binary_sensor.funk_thread_verbunden
+    id: thread
+    to: 'on'
+    trigger: state
+  conditions:
+  - condition: or
+    conditions:
+    - condition: and
+      conditions:
+      - condition: trigger
+        id: zigbee
+      - condition: state
+        entity_id: input_boolean.funk_zigbee_storung_gemeldet
+        state: 'on'
+    - condition: and
+      conditions:
+      - condition: trigger
+        id: thread
+      - condition: state
+        entity_id: input_boolean.funk_thread_storung_gemeldet
+        state: 'on'
+  actions:
+  - else:
+    - action: input_boolean.turn_off
+      target:
+        entity_id: input_boolean.funk_thread_storung_gemeldet
+    if:
+    - condition: trigger
+      id: zigbee
+    then:
+    - action: input_boolean.turn_off
+      target:
+        entity_id: input_boolean.funk_zigbee_storung_gemeldet
+  - action: script.funk_meldung_senden
+    data:
+      nur_tag_loeschen: true
+      tag: '{{ ''funk_'' ~ trigger.id }}'
+  - action: script.funk_meldung_senden
+    data:
+      tag: '{{ ''funk_'' ~ trigger.id ~ ''_ok'' }}'
+      text: Der {{ 'Zigbee' if trigger.id == 'zigbee' else 'Thread' }}-Stick bei Karsten
+        ist seit {{ now().strftime('%H:%M') }} Uhr wieder verbunden.
+      titel: ✅ {{ 'Zigbee' if trigger.id == 'zigbee' else 'Thread' }}-Stick wieder
+        erreichbar
+  max: 4
+  mode: parallel
+- id: '1797103927405'
+  alias: Funk-Sticks – Thread-Status abfragen
+  description: Fragt alle 2 Minuten die Thread-Rolle des OpenThread Border Routers
+    ab (sensor.thread_rolle, Scrape auf http://172.30.32.1:8081/node/state), damit
+    ein Ausfall des Thread-Sticks schnell erkannt wird. Angelegt 12.12.2026.
+  triggers:
+  - minutes: /2
+    trigger: time_pattern
+  conditions: []
+  actions:
+  - action: homeassistant.update_entity
+    continue_on_error: true
+    target:
+      entity_id: sensor.thread_rolle
+  mode: single
