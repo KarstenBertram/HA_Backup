@@ -400,3 +400,44 @@ batterie_wochenbericht:
           message: '{{ nachricht }}'
           title: "\U0001F50B Batterie-Wochenbericht {{ now().strftime('%d.%m.%Y')
             }}"
+lueftung_stosslueften_starten:
+  alias: Lüftung – Stoßlüften starten
+  description: Setzt die Wolf-Lüftung auf Nennlüftung und startet den Timer 'Lüftung
+    Stoßlüften' mit der eingestellten Dauer. Nach Ablauf (oder Abbruch) stellt die
+    Automation 'Lüftung – Stoßlüften beenden' die Programmwahl wieder auf Auto.
+  icon: mdi:fan-plus
+  mode: restart
+  sequence:
+  - action: select.select_option
+    data:
+      option: Nennlüftung
+    target:
+      entity_id: select.wolf_bm2_0x30_220135_programmwahl_lueftung
+  - action: timer.start
+    data:
+      duration: '{{ (states(''input_number.luftung_stossluften_dauer'') | int(60))
+        * 60 }}'
+    target:
+      entity_id: timer.luftung_stossluften
+lueftung_stosslueften_beenden:
+  alias: Lüftung – Stoßlüften beenden
+  description: Bricht das Stoßlüften ab. Die Automation 'Lüftung – Stoßlüften beenden'
+    setzt danach die Programmwahl auf Auto.
+  icon: mdi:fan-remove
+  mode: single
+  sequence:
+  - action: timer.cancel
+    target:
+      entity_id: timer.luftung_stossluften
+lueftung_filter_gewechselt:
+  alias: Lüftung – Filter gewechselt
+  description: Setzt das Datum des letzten Filterwechsels der Wolf CWL auf heute.
+    Damit startet das Filterintervall neu.
+  icon: mdi:air-filter
+  mode: single
+  sequence:
+  - action: input_datetime.set_datetime
+    data:
+      date: '{{ now().date() }}'
+    target:
+      entity_id: input_datetime.luftung_filter_gewechselt_am

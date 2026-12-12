@@ -1105,3 +1105,245 @@
       message: "\U0001F5A5️ {{ titel }}\n{{ text }}"
   max: 10
   mode: queued
+- id: '1797102519126'
+  alias: Lüftung – Störung melden
+  description: 'Meldet Störungen der Wolf-Lüftung (CWL) an Karsten und Nadine. Grundlage
+    ist binary_sensor.luftung_storung (Template-Helfer, 15 min Einschaltverzögerung):
+    keine Verbindung zum ISM7, Gerät ohne Leistung (<10 W bei eingeschalteter Steckdose)
+    oder Stufe 2 mit <30 W. Bei Ende der Störung folgt eine Entwarnung. Angelegt 12.12.2026.'
+  triggers:
+  - entity_id: binary_sensor.luftung_storung
+    id: stoerung
+    to: 'on'
+    trigger: state
+  - entity_id: binary_sensor.luftung_storung
+    from: 'on'
+    id: behoben
+    to: 'off'
+    trigger: state
+  conditions: []
+  actions:
+  - choose:
+    - conditions:
+      - condition: trigger
+        id: stoerung
+      sequence:
+      - variables:
+          meldung: '{% set stufe = states(''sensor.wolf_cwl_0x3c_230016_lueftungsstufe'')
+            %}{% set p = states(''sensor.luftung_power'') %}{% if stufe in [''unavailable'',
+            ''unknown''] %}Keine Verbindung zur Wolf-Lüftung (ISM7-Modul / App Ism7MQTT)
+            seit über 15 Minuten.{% elif is_number(p) and p | float < 10 %}Das Lüftungsgerät
+            läuft nicht: nur {{ p }} W Leistung seit über 15 Minuten, obwohl die Steckdose
+            eingeschaltet ist.{% elif is_number(p) %}Die Lüfter laufen zu schwach:
+            Stufe 2 aktiv, aber nur {{ p }} W (normal ca. 43 W).{% else %}Störung
+            an der Lüftung erkannt. Details im Dashboard unter Lüftung.{% endif %}'
+      - parallel:
+        - action: notify.mobile_app_iphone_von_bertram
+          continue_on_error: true
+          data:
+            data:
+              push:
+                interruption-level: time-sensitive
+            message: '{{ meldung }}'
+            title: '⚠️ Lüftung: Störung'
+        - action: notify.mobile_app_ip_nadine
+          continue_on_error: true
+          data:
+            data:
+              push:
+                interruption-level: time-sensitive
+            message: '{{ meldung }}'
+            title: '⚠️ Lüftung: Störung'
+    - conditions:
+      - condition: trigger
+        id: behoben
+      sequence:
+      - parallel:
+        - action: notify.mobile_app_iphone_von_bertram
+          continue_on_error: true
+          data:
+            message: 'Die Störung an der Lüftung ist behoben. Aktuell: {{ states(''sensor.wolf_cwl_0x3c_230016_lueftungsstufe'')
+              }}, {{ states(''sensor.luftung_power'') }} W.'
+            title: '✅ Lüftung: wieder in Ordnung'
+        - action: notify.mobile_app_ip_nadine
+          continue_on_error: true
+          data:
+            message: 'Die Störung an der Lüftung ist behoben. Aktuell: {{ states(''sensor.wolf_cwl_0x3c_230016_lueftungsstufe'')
+              }}, {{ states(''sensor.luftung_power'') }} W.'
+            title: '✅ Lüftung: wieder in Ordnung'
+  max: 5
+  mode: queued
+- id: '1797102519794'
+  alias: Lüftung – Leistungsmessung nicht erreichbar
+  description: Meldet an Karsten und Nadine, wenn die Zigbee-Zwischensteckdose 'Lüftung'
+    (Leistungsmessung der Wolf CWL) länger als 60 Minuten nicht erreichbar ist, und
+    wenn sie wieder erreichbar ist. Ohne diese Steckdose kann die Störungserkennung
+    'Gerät läuft nicht' nicht arbeiten. Angelegt 12.12.2026.
+  triggers:
+  - entity_id: switch.luftung
+    for:
+      minutes: 60
+    id: weg
+    to: unavailable
+    trigger: state
+  - entity_id: switch.luftung
+    from: unavailable
+    id: zurueck
+    not_to:
+    - unavailable
+    - unknown
+    trigger: state
+  conditions:
+  - condition: or
+    conditions:
+    - condition: trigger
+      id: weg
+    - condition: template
+      value_template: '{{ trigger.platform == ''state'' and trigger.from_state is
+        not none and (now() - trigger.from_state.last_changed).total_seconds() >=
+        3600 }}'
+  actions:
+  - variables:
+      meldung: '{% if trigger.id == ''weg'' %}Die Zwischensteckdose ''Lüftung'' (Leistungsmessung)
+        ist seit über 60 Minuten nicht erreichbar. Häufigste Ursache: Zigbee-Stick
+        am Home-Assistant-Rechner. Stick abziehen, kurz warten, wieder einstecken.{%
+        else %}Die Zwischensteckdose ''Lüftung'' ist wieder erreichbar ({{ states(''sensor.luftung_power'')
+        }} W).{% endif %}'
+      titel: "{{ '\U0001F50C Lüftung: Messsteckdose offline' if trigger.id == 'weg'
+        else '✅ Lüftung: Messsteckdose wieder da' }}"
+  - parallel:
+    - action: notify.mobile_app_iphone_von_bertram
+      continue_on_error: true
+      data:
+        message: '{{ meldung }}'
+        title: '{{ titel }}'
+    - action: notify.mobile_app_ip_nadine
+      continue_on_error: true
+      data:
+        message: '{{ meldung }}'
+        title: '{{ titel }}'
+  mode: single
+- id: '1797102520264'
+  alias: Lüftung – Filterwechsel-Erinnerung
+  description: Erinnert Karsten und Nadine täglich um 18:00 an den Filterwechsel der
+    Wolf CWL, sobald das Filterintervall (input_number.luftung_filterintervall, ab
+    input_datetime.luftung_filter_gewechselt_am) abgelaufen ist. Quittieren über Skript
+    'Lüftung – Filter gewechselt' (Knopf im Dashboard). Angelegt 12.12.2026.
+  triggers:
+  - at: '18:00:00'
+    trigger: time
+  conditions:
+  - below: 1
+    condition: numeric_state
+    entity_id: sensor.luftung_filterwechsel_fallig_in
+  actions:
+  - variables:
+      meldung: '{% set t = states(''sensor.luftung_filterwechsel_fallig_in'') | int(0)
+        %}Die Filter der Lüftung sind {% if t == 0 %}heute{% else %}seit {{ -t }}
+        Tagen{% endif %} fällig. Nach dem Wechsel im Dashboard unter Lüftung auf ''Filter
+        gewechselt'' tippen.'
+  - parallel:
+    - action: notify.mobile_app_iphone_von_bertram
+      continue_on_error: true
+      data:
+        message: '{{ meldung }}'
+        title: "\U0001F9FD Lüftung: Filterwechsel"
+    - action: notify.mobile_app_ip_nadine
+      continue_on_error: true
+      data:
+        message: '{{ meldung }}'
+        title: "\U0001F9FD Lüftung: Filterwechsel"
+  mode: single
+- id: '1797102520919'
+  alias: Lüftung – Stoßlüften beenden
+  description: 'Wenn der Timer ''Lüftung Stoßlüften'' abläuft oder abgebrochen wird,
+    wird die Programmwahl der Wolf-Lüftung zurückgesetzt: auf ''Reduzierte Lüftung'',
+    wenn gerade die Abwesenheitsabsenkung aktiv ist, sonst auf ''Auto''. Angelegt
+    12.12.2026.'
+  triggers:
+  - target:
+      entity_id: timer.luftung_stossluften
+    trigger: timer.finished
+  - target:
+      entity_id: timer.luftung_stossluften
+    trigger: timer.cancelled
+  conditions: []
+  actions:
+  - else:
+    - action: select.select_option
+      data:
+        option: Auto
+      target:
+        entity_id: select.wolf_bm2_0x30_220135_programmwahl_lueftung
+    if:
+    - condition: state
+      entity_id: input_boolean.luftung_abwesenheitsabsenkung_aktiv
+      state: 'on'
+    then:
+    - action: select.select_option
+      data:
+        option: Reduzierte Lüftung
+      target:
+        entity_id: select.wolf_bm2_0x30_220135_programmwahl_lueftung
+  mode: single
+- id: '1797102521350'
+  alias: Lüftung – Abwesenheitsabsenkung
+  description: Ist länger als 4 Stunden niemand zu Hause (zone.home = 0) und läuft
+    die Lüftung auf Programm 'Auto' (kein Stoßlüften), wird auf 'Reduzierte Lüftung'
+    gestellt und input_boolean.luftung_abwesenheitsabsenkung_aktiv gesetzt. Kommt
+    jemand nach Hause, wird nur dann wieder auf 'Auto' gestellt, wenn die Absenkung
+    von dieser Automation stammt. Angelegt 12.12.2026.
+  triggers:
+  - below: 1
+    entity_id: zone.home
+    for:
+      hours: 4
+    id: weg
+    trigger: numeric_state
+  - above: 0
+    entity_id: zone.home
+    id: da
+    trigger: numeric_state
+  conditions: []
+  actions:
+  - choose:
+    - conditions:
+      - condition: trigger
+        id: weg
+      - condition: state
+        entity_id: select.wolf_bm2_0x30_220135_programmwahl_lueftung
+        state: Auto
+      - condition: state
+        entity_id: timer.luftung_stossluften
+        state: idle
+      sequence:
+      - action: select.select_option
+        data:
+          option: Reduzierte Lüftung
+        target:
+          entity_id: select.wolf_bm2_0x30_220135_programmwahl_lueftung
+      - action: input_boolean.turn_on
+        target:
+          entity_id: input_boolean.luftung_abwesenheitsabsenkung_aktiv
+    - conditions:
+      - condition: trigger
+        id: da
+      - condition: state
+        entity_id: input_boolean.luftung_abwesenheitsabsenkung_aktiv
+        state: 'on'
+      sequence:
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.luftung_abwesenheitsabsenkung_aktiv
+      - if:
+        - condition: state
+          entity_id: select.wolf_bm2_0x30_220135_programmwahl_lueftung
+          state: Reduzierte Lüftung
+        then:
+        - action: select.select_option
+          data:
+            option: Auto
+          target:
+            entity_id: select.wolf_bm2_0x30_220135_programmwahl_lueftung
+  max: 3
+  mode: queued
