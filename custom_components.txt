@@ -13,5 +13,5 @@ spook_inverse 6.0.0
 spook_read_only 6.0.0
 spook_recurring_task 6.0.0
 spook_time_in_state 6.0.0
-waste_collection_schedule 2.36.0
+waste_collection_schedule 2.37.0
 world_cup_2026 4.4.5

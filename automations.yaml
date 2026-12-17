@@ -805,10 +805,24 @@
   alias: Internetsperre – Abgleich
   description: 'Setzt die FRITZ!Box-Schalter „Internetzugang“ der Kindergeräte auf
     den Soll-Zustand: gesperrt = manuell gesperrt ODER (Nachtsperre aktiv UND keine
-    Überbrückung des Kindes bis zur Endzeit). Läuft bei jeder Änderung, beim HA-Start
-    und alle 5 Minuten. Zuordnung Gerät → Schalter siehe Doku Phase 0. Fremdänderungen
-    am FRITZ!Box-Schalter werden erst nach 20 s stabilem Zustand korrigiert (sonst
-    kollidieren zwei Befehle und die Integration ist kurz nicht verfügbar).'
+    Überbrückung des Kindes bis zur Endzeit). Zuordnung Gerät → Schalter siehe Doku
+    Phase 0.
+
+
+    Anpassung 16.12.2026 wegen FRITZ!OS 8.50: Die Box meldet den Sperrstatus nicht
+    mehr verlässlich zurück (Feld WANAccess = „error“) und lehnt Befehle für Geräte
+    ab, die sie gerade nicht in ihrer Liste führt (Fehler 714). Deshalb:
+
+    - aenderung (Helfer, Nachtsperre, Überbrückungsende, HA-Start): Soll-Befehl immer
+    an alle vier Geräte senden.
+
+    - verbunden (Gerät meldet sich an): nach 15 s Soll-Befehl an dieses Gerät senden.
+
+    - zyklus (alle 5 Min.): Soll-Befehl an Geräte senden, die anwesend sind oder deren
+    Schalter vom Soll abweicht.
+
+    Der frühere Trigger auf Fremdänderungen der Schalter (20 s) ist entfernt, er führte
+    mit 8.50 zu Dauerschalten.'
   triggers:
   - entity_id:
     - input_boolean.internetsperre_tim_iphone_manuell
@@ -820,42 +834,57 @@
     - input_datetime.internetsperre_tim_uberbruckt_bis
     - input_datetime.internetsperre_merle_uberbruckt_bis
     - binary_sensor.internetsperre_nacht_aktiv
+    id: aenderung
     trigger: state
-  - entity_id:
-    - switch.pc_192_168_178_30_internetzugang
-    - switch.laptop_tim_internetzugang
-    - switch.iphone_internetzugang_2
-    - switch.pc_192_168_178_79_internetzugang
-    trigger: state
-    for:
-      seconds: 20
-    not_to:
-    - unavailable
-    - unknown
   - at: input_datetime.internetsperre_tim_uberbruckt_bis
+    id: aenderung
     trigger: time
   - at: input_datetime.internetsperre_merle_uberbruckt_bis
+    id: aenderung
     trigger: time
   - event: start
+    id: aenderung
     trigger: homeassistant
-  - minutes: /5
+  - entity_id:
+    - device_tracker.pc_192_168_178_30
+    - device_tracker.laptop_tim_2
+    - device_tracker.iphone_6
+    - device_tracker.pc_192_168_178_79
+    id: verbunden
+    to: home
+    trigger: state
+  - id: zyklus
+    minutes: /5
     trigger: time_pattern
   conditions: []
   actions:
   - variables:
+      ausloeser: '{{ trigger.id }}'
       geraete:
         merle_iphone:
           kind: merle
           schalter: switch.iphone_internetzugang_2
+          tracker: device_tracker.iphone_6
         merle_tablet:
           kind: merle
           schalter: switch.pc_192_168_178_79_internetzugang
+          tracker: device_tracker.pc_192_168_178_79
         tim_iphone:
           kind: tim
           schalter: switch.pc_192_168_178_30_internetzugang
+          tracker: device_tracker.pc_192_168_178_30
         tim_laptop:
           kind: tim
           schalter: switch.laptop_tim_internetzugang
+          tracker: device_tracker.laptop_tim_2
+      verbunden_tracker: '{{ trigger.entity_id if trigger.id == ''verbunden'' else
+        '''' }}'
+  - if:
+    - condition: trigger
+      id: verbunden
+    then:
+    - delay:
+        seconds: 15
   - variables:
       jetzt_m: '{{ ((now().hour * 60 + now().minute) - 720) % 1440 }}'
       nacht: '{{ is_state(''binary_sensor.internetsperre_nacht_aktiv'', ''on'') }}'
@@ -874,10 +903,14 @@
             ''on'') or (nacht and not (is_state(''input_boolean.internetsperre_''
             ~ info.kind ~ ''_uberbruckt'', ''on'') and jetzt_m | int < ende_m | int))
             }}'
+      - variables:
+          senden: '{% if ausloeser == ''verbunden'' %}{{ verbunden_tracker == info.tracker
+            }}{% elif ausloeser == ''zyklus'' %}{{ is_state(info.tracker, ''home'')
+            or (states(info.schalter) in [''on'', ''off''] and is_state(info.schalter,
+            ''on'') == soll_gesperrt) }}{% else %}true{% endif %}'
       - if:
         - condition: template
-          value_template: '{{ states(info.schalter) in [''on'', ''off''] and (is_state(info.schalter,
-            ''on'') == soll_gesperrt) }}'
+          value_template: '{{ senden }}'
         then:
         - else:
           - action: switch.turn_on
@@ -892,7 +925,7 @@
               entity_id: '{{ info.schalter }}'
         - delay:
             seconds: 2
-  max: 5
+  max: 10
   mode: queued
 - id: '1792608960278'
   alias: Internetsperre – Rücksetzen 06:00
