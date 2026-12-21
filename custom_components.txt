@@ -1,5 +1,5 @@
 battery_notes 3.9.1
-fritzbox_anrufe 1.8.1
+fritzbox_anrufe 1.8.2
 haseiq 0.4.0
 hauspanel 1.41.0
 solakon_one 2.1.0
