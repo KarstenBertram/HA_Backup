@@ -1,7 +1,7 @@
 battery_notes 3.9.1
 fritzbox_anrufe 1.8.2
 haseiq 0.4.0
-hauspanel 1.41.0
+hauspanel 1.42.0
 solakon_one 2.1.0
 spook 6.1.0
 spook_attribute_as_sensor 6.1.0
